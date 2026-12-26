@@ -24,7 +24,7 @@ bash scripts/setup.sh
 5. 把 `config/models.template.md` 复制到 `~/.config/musey-builder/models.md`（已有就不覆盖）
 6. 合并 T3 设置：打开 Workflows、配好 Context7（Serena 找到就配）、让 Codex provider 加载 `musey-builder`
 
-每个部分可以单独开关：`--skills`、`--planning`、`--planning-all`（29 个全装）、`--builder`、`--workflow`、`--t3`、`--memory`、`--all`（默认那一套，不含 memory）。
+每个部分可以单独开关：`--skills`、`--planning`、`--planning-all`（27 个全装）、`--builder`、`--workflow`、`--t3`、`--memory`、`--all`（默认那一套，不含 memory）。
 
 ## 3. MCP：Context7、Serena
 

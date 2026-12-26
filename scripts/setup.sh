@@ -46,7 +46,7 @@ usage() {
   --all           默认那一套（不含记忆）
   --skills        安装 t3-workflows、musey-factory
   --planning      安装 16 个规划技能
-  --planning-all  安装 skills/planning 下的全部 29 个技能
+  --planning-all  安装 skills/planning 下的全部 27 个技能
   --builder       注册本地 marketplace，安装 musey-builder 插件，生成模型表
   --workflow      复制 dev-factory.ts 到 T3 workflow 目录
   --t3            合并 T3 设置：打开 Workflows、配置 Context7/Serena、让 Codex 线程加载插件

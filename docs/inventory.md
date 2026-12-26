@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `workflows/dev-factory.ts` | 主流水线 | `~/.t3/workflows/dev-factory.ts` | `scripts/setup.sh` |
 | `builder/`（Musey Builder 插件，69 个技能） | 写手 / 审查者的作业规范 | Codex 插件（`~/.codex/plugins/cache/musey-builder/…`） | `scripts/setup.sh --builder` |
-| `skills/planning/`（29 个，默认装 16 个） | 需求访谈、规格、拆单、审查、调研等 | `~/.agents/skills/<name>/` | `scripts/setup.sh --planning` |
+| `skills/planning/`（27 个，默认装 16 个） | 需求访谈、规格、拆单、审查、调研等 | `~/.agents/skills/<name>/` | `scripts/setup.sh --planning` |
 | `skills/t3-workflows/` | T3 工作流语法手册 | `~/.agents/skills/t3-workflows/` | `scripts/setup.sh` |
 | `skills/musey-factory/` | 启动/查看/审批这套流水线的 skill | `~/.agents/skills/musey-factory/` | `scripts/setup.sh` |
 | `skills/memory/mem-search/` | 可选：查跨会话记忆 | `~/.agents/skills/mem-search/` | `scripts/setup.sh --memory` |
@@ -49,7 +49,7 @@
 | `ask-factory` | 问「我该用哪个 skill」 | 手动 |
 | `handoff` | 把当前对话压成交接文档 | 手动 |
 
-仓库里另外还有 13 个备用（`tdd`、`diagnosing-bugs`、`pr`、`retro`、`improve-codebase-architecture`、`codebase-design`、`teach`、`wizard`、`to-questionnaire`、`wait-what`、`writing-for-agents`、`grill-me` 等），换配置时按需装。
+仓库里另外还有 11 个备用（`tdd`、`diagnosing-bugs`、`pr`、`retro`、`improve-codebase-architecture`、`codebase-design`、`teach`、`wizard`、`to-questionnaire`、`wait-what`、`writing-for-agents`），换配置时按需装。
 
 ## 四、Musey Builder 插件（`builder/`，69 个技能）
 
