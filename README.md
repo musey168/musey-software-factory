@@ -120,16 +120,6 @@ t3 workflow signal '{"choice":"hold"}' --run <run-id> --wait deploy-approval-1
 | [docs/operations.md](docs/operations.md) | 并发、卡住、恢复、取消 |
 | [docs/verification.md](docs/verification.md) | 真实验证记录（run ID、PR、提交） |
 
-## 验证
-
-2026-12-26 在测试仓库 [musey-factory-demo](https://github.com/musey168/musey-factory-demo) 上跑通三轮：
-
-- 3 个 ticket 并行实现、审查、合并，人工批准后执行部署。
-- 验收后打回一次：按原因新开线程返工，重新走审查 / CI / 验收 / 合并，再次询问后部署成功（`merged: 2`，`rejections: 1`）。
-- 带 `testCommand` 的代码门：PR 合规 → 审查 → CI → 本地真跑测试 → 验收 → 合并，最后选 `hold` 停止。
-
-每轮每一步的状态与证据见 [docs/verification.md](docs/verification.md)。
-
 ## 已知限制
 
 - 并行 PR 修改同一文件时，后合并的会失败并被标为 `blocked`；workflow 不做自动 rebase，也不读取 issue 之间的依赖关系。有前置依赖的 ticket 用 `tickets` 分批跑。
