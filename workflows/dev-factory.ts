@@ -23,10 +23,6 @@ const {
   issues,
   pullRequests,
   Issue,
-  Option,
-  Schema,
-  Effect,
-  Schedule,
 } = T3;
 
 // ---------- 输入 / 输出结构 ----------
