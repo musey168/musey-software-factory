@@ -50,6 +50,8 @@ const FactoryInput = Schema.Struct({
   deployCommand: Schema.optional(Schema.String),
   /** 部署命令的工作目录，默认项目根目录。 */
   deployCwd: Schema.optional(Schema.String),
+  /** 验收前在 workflow 里对 PR 分支真实跑一遍测试的命令（比如 "npm test"）。不填跳过这道门。 */
+  testCommand: Schema.optional(Schema.String),
 });
 
 const BuildOutput = Schema.Struct({
@@ -84,6 +86,7 @@ const FactoryReport = Schema.Struct({
   project: Schema.String,
   merged: Schema.Number,
   blocked: Schema.Number,
+  rejections: Schema.optional(Schema.Number),
   tickets: Schema.Array(TicketReport),
   deploy: Schema.optional(
     Schema.Struct({
@@ -107,6 +110,28 @@ const clip = (text, max = 200) => {
 };
 
 const isHttpUrl = (value) => typeof value === "string" && /^https?:\/\//.test(value);
+
+const sq = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
+
+// 在临时 worktree 里检出 PR 分支并跑测试命令；结束后自动清掉 worktree
+const verifyBranchScript = (project, branch, testCommand) =>
+  [
+    "set -e",
+    `PROJECT=${sq(project)}`,
+    `BRANCH=${sq(branch)}`,
+    `TEST_COMMAND=${sq(testCommand)}`,
+    'd="$(mktemp -d "${TMPDIR:-/tmp}/factory-verify-XXXXXX")"',
+    `trap 'git -C "$PROJECT" worktree remove --force "$d" >/dev/null 2>&1 || true; rm -rf "$d"' EXIT`,
+    'git -C "$PROJECT" fetch -q origin "$BRANCH"',
+    'git -C "$PROJECT" worktree add -q --detach "$d" FETCH_HEAD',
+    'cd "$d"',
+    'sh -c "$TEST_COMMAND"',
+  ].join("\n");
+
+const reviewFindings = (value) =>
+  Array.isArray(value.findings) && value.findings.length > 0
+    ? value.findings
+    : [value.summary || "没写原因"];
 
 const dedupeTickets = (list) => {
   const seen = new Set();
@@ -146,6 +171,11 @@ const runShell = (command, cwd) =>
     catch: (error) => (error instanceof Error ? error : new Error(String(error))),
   });
 
+const subjectLines = (ticket) => [
+  `Issue: ${ticket.displayKey} ${ticket.title}`,
+  ...(ticket.url ? [`Issue 链接: ${ticket.url}`] : []),
+];
+
 // ---------- 给代理的说明书 ----------
 
 const buildBrief = (ticket, baseBranch) =>
@@ -169,22 +199,23 @@ const buildBrief = (ticket, baseBranch) =>
     `- 只做这个 issue 要求的事，不顺手重构无关代码。`,
     `- 测试不过就不要开 PR、不要提交成功结果，先修到过。`,
     `- issue 有歧义就按最合理的解释做，并在 summary 里写清你的假设。`,
+    `- 收尾前对照 docs/discipline/definition-of-done.md 逐条自查（仓库里有这个文件才读）。`,
     `- 不要合并 PR，不要部署，不要动别的 issue。`,
   ].join("\n");
 
-const reviewBrief = (ticket, prUrl, previousFindings) =>
+const reviewBrief = (ticket, prUrl, previousFindings, context) =>
   [
     `你是独立审查者。只审查，不改任何文件，不 push。`,
     ``,
     `PR: ${prUrl}`,
-    `Issue: ${ticket.displayKey} ${ticket.title}`,
-    `Issue 链接: ${ticket.url}`,
+    ...subjectLines(ticket),
+    ...(context ? [``, context] : []),
     ``,
     `步骤：`,
     `1. gh pr view ${prUrl} --json title,body,files,headRefName`,
     `2. gh pr diff ${prUrl}`,
-    `3. 读仓库规范：AGENTS.md、docs/agents/ 下的文件（存在的话）。`,
-    `4. 先加载 code-review 这个 skill，按它的方法审，只看两件事：Spec（改动是否满足 issue 的要求）和 Standards（是否违反仓库写明的规范）。`,
+    `3. 读仓库规范：AGENTS.md、docs/agents/ 下的文件（存在的话）；工程纪律在 docs/discipline/（存在的话）：definition-of-done.md、review-testing.md 必读，按改动面看 review-security.md / review-performance.md / review-accessibility.md。`,
+    `4. 先加载 code-review 这个 skill，按它的方法审，只看两件事：Spec（改动是否满足上面写的要求）和 Standards（是否违反仓库写明的规范）。按五轴过一遍：正确、可读、架构、安全、性能。`,
     `5. 给结论 PASS 或 FAIL：`,
     `   - FAIL 只用于：正确性 bug、漏掉 issue 明确要求的行为、关键行为没有测试、违反仓库规范。`,
     `   - 纯风格偏好或可做可不做的改进 → PASS，写进 summary 就行。`,
@@ -194,6 +225,55 @@ const reviewBrief = (ticket, prUrl, previousFindings) =>
     ``,
     `6. 最后调用 t3_submit_output 提交结果，JSON 结构：`,
     `   {"verdict":"PASS","summary":"<一句话结论>","findings":["<文件: 问题和改法>"]}`,
+  ].join("\n");
+
+const acceptBrief = (ticket, prUrl, previousFindings, context) =>
+  [
+    `你是独立验收员。只核对验收标准，不改任何文件，不 push。`,
+    ``,
+    `PR: ${prUrl}`,
+    ...subjectLines(ticket),
+    ...(context ? [``, context] : []),
+    ``,
+    `步骤：`,
+    ticket.url
+      ? `1. 读需求：gh issue view ${ticket.url} --json title,body,comments,labels（验收标准在正文里；没有单列就按正文要求）。`
+      : `1. 读需求：看上面的打回原因。`,
+    `2. 读改动：gh pr view ${prUrl} --json title,body,files && gh pr diff ${prUrl}。`,
+    `3. 读工程纪律（仓库里存在才读）：docs/discipline/definition-of-done.md 必读；review-testing.md 必读；按改动面选读 review-security.md（鉴权、输入、数据、文件、命令）、review-performance.md（查询、渲染、循环、缓存）、review-accessibility.md（界面改动）。`,
+    `4. 逐条判定：满足 / 未满足 / 未验证，每条给可复核证据（PR、commit、测试命令的真实输出）。需要时自己跑仓库的测试命令确认，不凭描述下结论。`,
+    `5. 结论只有两种：`,
+    `   - 全部满足 → PASS，summary 一句话。`,
+    `   - 有任何一条未满足或未验证 → FAIL（= 打回），findings 逐条写：哪条没过、为什么、怎么改。`,
+    previousFindings && previousFindings.length
+      ? `\n上一轮提过的问题（确认是否已修好）：\n${previousFindings.map((item) => `- ${item}`).join("\n")}`
+      : ``,
+    ``,
+    `6. 最后调用 t3_submit_output 提交结果，JSON 结构：`,
+    `   {"verdict":"PASS","summary":"<一句话结论>","findings":["<未过项 + 改法>"]}`,
+  ].join("\n");
+
+const rejectBrief = (reason, results, baseBranch) =>
+  [
+    `用户验收没通过，打回了上一批已合并的改动。请按打回原因修好，开一个新的 PR。`,
+    ``,
+    `打回原因：`,
+    reason,
+    ``,
+    `上一批已合并的 PR：`,
+    ...results
+      .filter((item) => item.prUrl)
+      .map((item) => `- #${item.key} ${item.title} ${item.prUrl}${item.summary ? ` — ${clip(item.summary, 160)}` : ""}`),
+    ``,
+    `步骤：`,
+    `1. 你已经在独立 worktree 的分支上（从 origin/${baseBranch} 开的）。先核对现状：读打回原因，用 gh pr diff / gh issue view 看清楚已合并的改动。`,
+    `2. 找到根因再改，改代码并补测试；真跑仓库自己的测试命令，全过才提交。`,
+    `3. git add -A && git commit -m "..." && git push -u origin HEAD`,
+    `4. gh pr create --base ${baseBranch} --fill；PR 正文写清对应哪条打回原因、改了什么、怎么验证的。`,
+    `5. 最后调用 t3_submit_output 提交结果，JSON 结构：`,
+    `   {"prUrl":"<PR 链接>","branch":"<分支名>","summary":"<一两句话>","testsPassed":true}`,
+    ``,
+    `规则：只修打回原因指向的问题，不顺手重构；测试不过不要开 PR；不要合并 PR，不要部署。`,
   ].join("\n");
 
 const reworkBrief = (ticket, findings) =>
@@ -235,10 +315,10 @@ const blockComment = (stage, reason, detail) =>
 workflow(
   "dev-factory",
   {
-    version: 1,
+    version: 2,
     payload: FactoryInput,
     returns: FactoryReport,
-    asks: { deploy: "部署审批" },
+    asks: { deploy: "验收 / 部署审批" },
   },
   Effect.fn(function* (payload) {
     const project = payload.project;
@@ -246,6 +326,7 @@ workflow(
     const label = payload.label ?? "ready-for-agent";
     const maxBuilders = clampInt(payload.maxBuilders, 4, 1, 8);
     const maxRework = clampInt(payload.maxRework, 2, 0, 5);
+    const totalRounds = maxRework + 1;
     const ciTimeout = payload.ciTimeout ?? "2 hours";
     const ticketTimeout = payload.ticketTimeout ?? "90 minutes";
     const mergeMethod = payload.mergeMethod ?? "squash";
@@ -277,6 +358,173 @@ workflow(
     }
 
     yield* title(`dev-factory · ${tickets.length} 个 issue · ${projectName}`);
+
+    // 质量门：独立审查 -> 等 CI -> 独立验收；不过就自动打回写手重做（最多 totalRounds 轮，共用 maxRework 预算）
+    const qualityGate = ({ tag, ticket, thread, prUrl, summary, context, branch }) =>
+      Effect.gen(function* () {
+        let findings = [];
+        let workThread = thread;
+        let workPr = prUrl;
+        let workSummary = summary;
+        let workBranch = branch;
+
+        for (let round = 1; round <= totalRounds; round += 1) {
+          let failure = null;
+
+          // 代码门 1：PR 本身要合规（不是 draft、状态 OPEN、正文带 Closes <issue 链接>）
+          if (round === 1) {
+            const prCheck = yield* step.try(
+              `${tag}-pr-check`,
+              {
+                returns: Schema.Struct({
+                  body: Schema.String,
+                  isDraft: Schema.Boolean,
+                  state: Schema.String,
+                }),
+              },
+              Effect.gen(function* () {
+                const out = yield* runShell(`gh pr view ${sq(workPr)} --json body,isDraft,state`, project);
+                const data = JSON.parse(out.stdout);
+                if (data.isDraft === true) throw new Error("PR 还是 draft");
+                if (data.state && data.state !== "OPEN") throw new Error(`PR 状态是 ${data.state}`);
+                if (ticket.url && !String(data.body ?? "").includes(ticket.url)) {
+                  throw new Error(`PR 正文没有写 Closes ${ticket.url}`);
+                }
+                return {
+                  body: String(data.body ?? ""),
+                  isDraft: Boolean(data.isDraft),
+                  state: String(data.state ?? ""),
+                };
+              }),
+            );
+            if (prCheck.outcome !== "done") {
+              return { ok: false, stage: "pr-check", reason: "PR 不符合要求", detail: String(prCheck.reason ?? "") };
+            }
+          }
+
+          const review = yield* agent.try(`${tag}-review-${round}`, {
+            project,
+            brief: reviewBrief(ticket, workPr, findings, context),
+            returns: ReviewOutput,
+            runtimeMode: "full-access",
+            title: `审查 ${ticket.displayKey} R${round}`,
+            timeout: "45 minutes",
+          });
+          if (review.outcome !== "done") {
+            return { ok: false, stage: `review-${round}`, reason: "审查线程失败", detail: String(review.reason ?? "") };
+          }
+          if (review.value.verdict !== "PASS") {
+            findings = reviewFindings(review.value);
+            failure = { stage: "review", reason: "审查没通过" };
+          }
+
+          if (!failure) {
+            // 等 CI（失败允许写手修一次）
+            let ciOk = false;
+            let ciReason = "";
+            for (let attempt = 1; attempt <= 2; attempt += 1) {
+              const standing = yield* pullRequests.wait(
+                `${tag}-ci-${round}-${attempt}`,
+                { project, url: workPr },
+                { until: "checks", timeout: ciTimeout },
+              );
+              if (Option.isNone(standing)) {
+                ciReason = `等 CI 超时（${ciTimeout}）`;
+                break;
+              }
+              const state = standing.value;
+              if (state.state === "merged") {
+                ciOk = true;
+                break;
+              }
+              if (state.state !== "open") {
+                ciReason = `PR 状态是 ${state.state}`;
+                break;
+              }
+              if (state.checks === "passing" || state.checks === "none") {
+                ciOk = true;
+                break;
+              }
+              if (state.checks === "pending") {
+                ciReason = "CI 一直没有跑完";
+                break;
+              }
+
+              // checks === "failing"
+              ciReason = "CI 红了";
+              if (attempt === 2) break;
+
+              const fix = yield* agent.try(`${tag}-fix-ci-${round}-${attempt}`, {
+                thread: workThread,
+                brief: fixCiBrief(ticket, workPr),
+                returns: BuildOutput,
+                timeout: "45 minutes",
+              });
+              if (fix.outcome !== "done") {
+                ciReason = "修 CI 的写手线程失败";
+                break;
+              }
+              workThread = fix.thread;
+              workPr = isHttpUrl(fix.value.prUrl) ? fix.value.prUrl : workPr;
+              workSummary = fix.value.summary || workSummary;
+              workBranch = fix.value.branch || workBranch;
+              ciReason = "";
+            }
+            if (!ciOk) failure = { stage: "ci", reason: "CI 未通过", detail: ciReason };
+          }
+
+          // 代码门 2：配了 testCommand 就在临时 worktree 里对 PR 分支真跑一遍测试，不靠写手自报
+          if (!failure && payload.testCommand) {
+            const verified = yield* step.try(
+              `${tag}-verify-${round}`,
+              { returns: DeployOutput },
+              runShell(verifyBranchScript(project, workBranch, payload.testCommand), project),
+            );
+            if (verified.outcome !== "done") {
+              failure = { stage: "verify", reason: "本地测试没通过", detail: String(verified.reason ?? "") };
+            }
+          }
+
+          if (!failure) {
+            const accept = yield* agent.try(`${tag}-accept-${round}`, {
+              project,
+              brief: acceptBrief(ticket, workPr, findings, context),
+              returns: ReviewOutput,
+              runtimeMode: "full-access",
+              title: `验收 ${ticket.displayKey} R${round}`,
+              timeout: "45 minutes",
+            });
+            if (accept.outcome !== "done") {
+              return { ok: false, stage: `accept-${round}`, reason: "验收线程失败", detail: String(accept.reason ?? "") };
+            }
+            if (accept.value.verdict === "PASS") {
+              return { ok: true, thread: workThread, prUrl: workPr, summary: workSummary, branch: workBranch };
+            }
+            findings = reviewFindings(accept.value);
+            failure = { stage: "accept", reason: "验收没通过（打回）" };
+          }
+
+          if (round === totalRounds) {
+            return { ok: false, stage: failure.stage, reason: `${totalRounds} 轮都没通过`, detail: findings.join(" | ") };
+          }
+
+          const rework = yield* agent.try(`${tag}-rework-${round}`, {
+            thread: workThread,
+            brief: reworkBrief(ticket, findings),
+            returns: BuildOutput,
+            timeout: "60 minutes",
+          });
+          if (rework.outcome !== "done") {
+            return { ok: false, stage: `rework-${round}`, reason: "写手返工失败", detail: String(rework.reason ?? "") };
+          }
+          workThread = rework.thread;
+          workPr = isHttpUrl(rework.value.prUrl) ? rework.value.prUrl : workPr;
+          workSummary = rework.value.summary || workSummary;
+          workBranch = rework.value.branch || workBranch;
+        }
+
+        return { ok: false, stage: "review", reason: "质量门没走完", detail: "" };
+      });
 
     // 2. 每个 ticket 一条独立的流水线，共用 builders 并发池
     const runTicket = (ticket) =>
@@ -317,6 +565,7 @@ workflow(
         let thread = build.thread;
         let prUrl = build.value.prUrl;
         let summary = build.value.summary;
+        let branch = build.value.branch;
         let testsPassed = build.value.testsPassed;
 
         if (!isHttpUrl(prUrl)) {
@@ -326,112 +575,15 @@ workflow(
           return yield* block("build", "写手说测试没过", clip(summary, 300));
         }
 
-        // 2.2 独立审查 + 返工
-        const reviewRounds = maxRework + 1;
-        let approved = false;
-        let findings = [];
-
-        for (let round = 1; round <= reviewRounds; round += 1) {
-          const review = yield* agent.try(`review-${k}-${round}`, {
-            project,
-            brief: reviewBrief(ticket, prUrl, findings),
-            returns: ReviewOutput,
-            runtimeMode: "full-access",
-            title: `审查 ${ticket.displayKey} R${round}`,
-            timeout: "45 minutes",
-          });
-
-          if (review.outcome !== "done") {
-            return yield* block(`review-${round}`, "审查线程失败", String(review.reason ?? ""));
-          }
-          if (review.value.verdict === "PASS") {
-            approved = true;
-            break;
-          }
-
-          findings = Array.isArray(review.value.findings) && review.value.findings.length > 0
-            ? review.value.findings
-            : [review.value.summary || "审查未通过，但没写原因"];
-
-          if (round === reviewRounds) break;
-
-          const rework = yield* agent.try(`rework-${k}-${round}`, {
-            thread,
-            brief: reworkBrief(ticket, findings),
-            returns: BuildOutput,
-            timeout: "60 minutes",
-          });
-
-          if (rework.outcome !== "done") {
-            return yield* block(`rework-${round}`, "写手返工失败", String(rework.reason ?? ""));
-          }
-          thread = rework.thread;
-          prUrl = isHttpUrl(rework.value.prUrl) ? rework.value.prUrl : prUrl;
-          summary = rework.value.summary || summary;
+        // 2.2 审查 -> 等 CI -> 验收；任何一环没过就自动打回写手重做（最多 totalRounds 轮）
+        const gate = yield* qualityGate({ tag: `t-${k}`, ticket, thread, prUrl, summary, branch });
+        if (!gate.ok) {
+          return yield* block(gate.stage, gate.reason, gate.detail);
         }
-
-        if (!approved) {
-          return yield* block("review", `${reviewRounds} 轮审查都没通过`, findings.join(" | "));
-        }
-
-        // 2.3 等 CI（失败允许写手修一次）
-        let ciOk = false;
-        let ciReason = "";
-        const ciAttempts = 2;
-
-        for (let attempt = 1; attempt <= ciAttempts; attempt += 1) {
-          const standing = yield* pullRequests.wait(
-            `ci-${k}-${attempt}`,
-            { project, url: prUrl },
-            { until: "checks", timeout: ciTimeout },
-          );
-
-          if (Option.isNone(standing)) {
-            ciReason = `等 CI 超时（${ciTimeout}）`;
-            break;
-          }
-
-          const state = standing.value;
-          if (state.state === "merged") {
-            ciOk = true;
-            break;
-          }
-          if (state.state !== "open") {
-            ciReason = `PR 状态是 ${state.state}`;
-            break;
-          }
-          if (state.checks === "passing" || state.checks === "none") {
-            ciOk = true;
-            break;
-          }
-          if (state.checks === "pending") {
-            ciReason = "CI 一直没有跑完";
-            break;
-          }
-
-          // checks === "failing"
-          ciReason = "CI 红了";
-          if (attempt === ciAttempts) break;
-
-          const fix = yield* agent.try(`fix-ci-${k}-${attempt}`, {
-            thread,
-            brief: fixCiBrief(ticket, prUrl),
-            returns: BuildOutput,
-            timeout: "45 minutes",
-          });
-          if (fix.outcome !== "done") {
-            ciReason = "修 CI 的写手线程失败";
-            break;
-          }
-          thread = fix.thread;
-          prUrl = isHttpUrl(fix.value.prUrl) ? fix.value.prUrl : prUrl;
-          summary = fix.value.summary || summary;
-          ciReason = "";
-        }
-
-        if (!ciOk) {
-          return yield* block("ci", "CI 未通过", ciReason);
-        }
+        thread = gate.thread;
+        prUrl = gate.prUrl;
+        summary = gate.summary;
+        branch = gate.branch;
 
         // 2.4 自动合并（不需要人点）
         const merge = yield* step.try(
@@ -474,17 +626,109 @@ workflow(
       };
     }
 
-    // 3. 人工验收 + 部署审批（唯一要人点的地方）
-    const decision = yield* ask("deploy-approval", {
-      title: `验收：${merged.length}/${tickets.length} 个 PR 已合并，${blocked.length} 个卡住。现在部署吗？`,
-      choices: ["deploy", "hold"],
-      kind: "deploy",
-      data: results,
-      timeout: "7 days",
-    });
+    // 3. 人工验收 + 部署审批（唯一要人点的地方）：deploy 部署 / reject 打回重做 / hold 收工
+    let mergedCount = merged.length;
+    let rejections = 0;
+    const maxRejectReworks = 3;
+    let gateRound = 1;
 
-    if (Option.isNone(decision) || decision.value.choice !== "deploy") {
-      return yield* stop(`未批准部署（已合并 ${merged.length} 个 PR，改动保留）`);
+    while (true) {
+      const decision = yield* ask(`deploy-approval-${gateRound}`, {
+        title: `验收：${mergedCount}/${tickets.length} 个 PR 已合并，${blocked.length} 个卡住。部署、打回、还是先不动？`,
+        choices: [
+          { value: "deploy", description: "验收通过：执行部署（没配 deployCommand 就只报告）" },
+          { value: "reject", description: "打回：写清哪条没过，自动开线程重做、重审、重新合并后再问你", requireReason: true },
+          { value: "hold", description: "先不部署，保持现状，流程结束" },
+        ],
+        kind: "deploy",
+        data: results,
+        timeout: "7 days",
+      });
+
+      if (Option.isNone(decision)) {
+        return yield* stop(`部署审批超时（已合并 ${mergedCount} 个 PR，改动保留）`);
+      }
+      const answer = decision.value;
+      if (answer.choice === "deploy") break;
+      if (answer.choice !== "reject") {
+        return yield* stop(`未批准部署（已合并 ${mergedCount} 个 PR，改动保留）`);
+      }
+
+      // 打回：按用户写的原因开新线程重做，重走一遍质量门和合并，再问一次
+      rejections += 1;
+      const reason = String(answer.reason ?? "").trim() || "（打回没写原因）";
+      if (rejections > maxRejectReworks) {
+        return yield* stop(`已打回 ${rejections} 次、重做 ${maxRejectReworks} 轮仍未通过验收：${clip(reason, 300)}`);
+      }
+
+      const fix = yield* agent.try(`reject-fix-${gateRound}`, {
+        project,
+        workspace: { type: "worktree", baseRef: `origin/${baseBranch}`, startFromOrigin: true },
+        runtimeMode: "full-access",
+        title: `打回返工 ${gateRound} · ${clip(reason, 40)}`,
+        brief: rejectBrief(reason, results, baseBranch),
+        returns: BuildOutput,
+        timeout: ticketTimeout,
+      });
+      if (fix.outcome !== "done") {
+        return yield* stop(`打回返工线程没有交出结果：${String(fix.reason ?? "")}`);
+      }
+      if (!isHttpUrl(fix.value.prUrl)) {
+        return yield* stop(`打回返工没有给出有效的 PR 链接：${clip(fix.value.prUrl, 200)}`);
+      }
+      if (fix.value.testsPassed !== true) {
+        return yield* stop(`打回返工的测试没过：${clip(fix.value.summary, 300)}`);
+      }
+
+      const rejectTicket = {
+        key: `reject-${gateRound}`,
+        displayKey: "打回",
+        title: `第 ${gateRound} 次打回：${clip(reason, 80)}`,
+        url: "",
+      };
+      const rejectContext = [
+        `打回原因（这次改动必须满足）：`,
+        reason,
+        ``,
+        `上一批已合并的 PR：`,
+        ...results
+          .filter((item) => item.prUrl)
+          .map((item) => `- #${item.key} ${item.title} ${item.prUrl}${item.summary ? ` — ${clip(item.summary, 160)}` : ""}`),
+      ].join("\n");
+      const reworkGate = yield* qualityGate({
+        tag: `r${gateRound}`,
+        ticket: rejectTicket,
+        thread: fix.thread,
+        prUrl: fix.value.prUrl,
+        summary: fix.value.summary,
+        context: rejectContext,
+        branch: fix.value.branch,
+      });
+      if (!reworkGate.ok) {
+        return yield* stop(`打回返工在 ${reworkGate.stage} 卡住：${reworkGate.reason} ${clip(reworkGate.detail, 300)}`);
+      }
+
+      const remerge = yield* step.try(
+        `reject-merge-${gateRound}`,
+        { returns: Schema.Void, retry: { times: 2, schedule: Schedule.exponential("5 seconds") } },
+        pullRequests.act({ project, url: reworkGate.prUrl }, "merge", { mergeMethod }),
+      );
+      if (remerge.outcome !== "done") {
+        return yield* stop(`打回返工的 PR 合并失败：${String(remerge.reason ?? "")}`);
+      }
+
+      const remerged = yield* pullRequests.wait(
+        `reject-merged-${gateRound}`,
+        { project, url: reworkGate.prUrl },
+        { until: "merged", timeout: "10 minutes" },
+      );
+      if (Option.isNone(remerged) || remerged.value.state !== "merged") {
+        return yield* stop(`打回返工的 PR 没有合并成功：${reworkGate.prUrl}`);
+      }
+
+      mergedCount += 1;
+      gateRound += 1;
+      yield* title(`dev-factory · ${mergedCount}/${tickets.length} 已合并（打回 ${rejections} 次）· ${projectName}`);
     }
 
     if (!payload.deployCommand) {
@@ -499,8 +743,9 @@ workflow(
 
     return {
       project,
-      merged: merged.length,
+      merged: mergedCount,
       blocked: blocked.length,
+      rejections,
       tickets: results,
       deploy: {
         ran: true,

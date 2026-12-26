@@ -68,6 +68,7 @@ Show the user a draft of:
 
 - The `## Agent skills` block to add to whichever of `CLAUDE.md` / `AGENTS.md` is being edited (see step 4 for selection rules)
 - The contents of `docs/agents/issue-tracker.md`, `docs/agents/domain.md`, and `docs/agents/triage-labels.md` (the last only when `triage` is installed)
+- The list of discipline docs that will be copied into `docs/discipline/` (see step 4)
 
 Let them edit before writing.
 
@@ -99,6 +100,10 @@ The block:
 ### Domain docs
 
 [one-line summary of layout: "single-context" or "multi-context"]. See `docs/agents/domain.md`.
+
+### 工程纪律
+
+写手收尾按 `definition-of-done.md` 自查；审查和验收逐条对照 DoD + 测试/安全/性能/无障碍清单。See `docs/discipline/README.md`.
 ```
 
 On GitLab, end the `### Issue tracker` summary with: "Write merge request (MR) descriptions with the `pr` skill."
@@ -116,6 +121,8 @@ Then write the docs files using the seed templates in this skill folder as a sta
 - [domain.md](./domain.md): domain doc consumer rules + layout
 
 For "other" issue trackers, write `docs/agents/issue-tracker.md` from scratch using the user's description.
+
+**工程纪律（`docs/discipline/`）.** Copy the software factory's `docs/discipline/` folder into this repo's `docs/discipline/` (so writer, reviewer and acceptance threads can read it). Locate the factory repo at `$MUSEY_FACTORY_DIR` if set, else `~/Desktop/T3-Code-普通会话/musey-software-factory`; if neither exists, skip and tell the user to copy it by hand. Never overwrite files the repo already has; add the `### 工程纪律` block to the `## Agent skills` section (update in place if it already exists).
 
 ### 5. Done
 

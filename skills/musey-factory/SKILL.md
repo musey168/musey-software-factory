@@ -5,7 +5,7 @@ description: Run the Musey software factory in T3 Code — start the dev-factory
 
 # Musey Software Factory
 
-T3 Code 上的「软件工厂」：开头用规划技能聊需求 → 拆成 `ready-for-agent` 的 GitHub issue → 用 `dev-factory` workflow 并行写代码、审查、等 CI、自动合并 → 最后停在「部署吗」等人点。
+T3 Code 上的「软件工厂」：开头用规划技能聊需求 → 拆成 `ready-for-agent` 的 GitHub issue → 用 `dev-factory` workflow 并行写代码、独立审查、等 CI、独立验收、自动合并 → 最后停在「部署吗」等人点（`deploy` / `reject` 打回 / `hold`）。
 
 ## 什么时候用这个 skill
 
@@ -13,7 +13,7 @@ T3 Code 上的「软件工厂」：开头用规划技能聊需求 → 拆成 `re
 |---|---|
 | 「启动流水线 / 跑工厂 / 把 ready-for-agent 的 issue 都跑了」 | 走「启动」一节 |
 | 「流水线跑到哪了」 | 走「看状态」 |
-| 「部署 / 先不部署 / 验收」 | 走「回答部署」 |
+| 「部署 / 打回 / 先不部署 / 验收」 | 走「回答部署」 |
 | 「#12 卡住了 / 重跑 #12」 | 走「重跑一个 ticket」 |
 | 想改并发、改流程 | 先读 `docs/operations.md` |
 
@@ -44,12 +44,18 @@ t3 workflow questions
 
 ## 回答部署
 
-流程跑完会停在 `deploy-approval`。**必须得到用户的明确答复**才能发 signal：
+流程跑完会停在 `deploy-approval-1`。**必须得到用户的明确答复**才能发 signal：
 
 ```bash
-t3 workflow signal '{"choice":"deploy"}' --run <run-id> --wait deploy-approval
-t3 workflow signal '{"choice":"hold"}'   --run <run-id> --wait deploy-approval
+t3 workflow signal '{"choice":"deploy"}' --run <run-id> --wait deploy-approval-1
+t3 workflow signal '{"choice":"reject","reason":"<哪条验收标准没过>"}' --run <run-id> --wait deploy-approval-1
+t3 workflow signal '{"choice":"hold"}'   --run <run-id> --wait deploy-approval-1
 ```
+
+- 问题名带轮次：第一次 `deploy-approval-1`，打回重做后再问 `deploy-approval-2`。先 `t3 workflow questions --json` 看当前叫什么。
+- `reject` 必须写原因：workflow 会开新线程从最新主干返工 → 重审 → CI → 验收 → 合并 → 再问一次，最多 3 轮。
+- 流程里每个 ticket 已过一轮独立验收（对照 issue 验收标准 + `docs/discipline/definition-of-done.md` + 测试/安全/性能/无障碍清单），没过自动打回写手，不会合并没验收的 PR。
+- 用户说打回时，把他说的原因原样写进 `reason`，不要替他编。
 
 ## 重跑一个 ticket
 

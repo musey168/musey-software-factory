@@ -6,7 +6,7 @@
 - **改默认**：改 `~/.t3/workflows/dev-factory.ts` 里 `clampInt(payload.maxBuilders, 4, 1, 8)` 的 4。
 - **想临时降并发**：把正在跑的 run 取消（`t3 workflow cancel <run>`），等手头的线程结束，再以新并发启动。
 - `builders` 池是**服务器全局**的：同一时间所有 `dev-factory` run 共享它。
-- 改已经跑过的 workflow 文件要**升 version**（`version: 2`），不要动还有未完成 run 的旧 version 的步骤名。
+- 改已经跑过的 workflow 文件要**升 version**（现在是 `version: 2`），不要动还有未完成 run 的旧 version 的步骤名。
 
 ## 看状态
 
@@ -15,9 +15,12 @@ t3 workflow list                                   # 所有 run（--status pause
 t3 workflow show <run-id>                          # 每一步：done / waiting / failed / queued
 t3 workflow show <run-id> --json                   # 机器可读
 t3 workflow questions                              # 等你回答的问题（部署审批）
-t3 workflow signal '{"choice":"deploy"}' --run <run-id> --wait deploy-approval
-t3 workflow withdraw --run <run-id> --wait deploy-approval   # 当没问过，run 继续（等于超时）
+t3 workflow signal '{"choice":"deploy"}' --run <run-id> --wait deploy-approval-1
+t3 workflow signal '{"choice":"reject","reason":"<哪条没过>"}' --run <run-id> --wait deploy-approval-1
+t3 workflow withdraw --run <run-id> --wait deploy-approval-1   # 当没问过，run 继续（等于超时）
 ```
+
+问题名带轮次：第一次是 `deploy-approval-1`，打回重做后再问是 `deploy-approval-2`。用 `t3 workflow questions --json` 看当前叫什么。
 
 run 的状态：`running`、`waiting`（等 agent / 等 CI / 等问题）、`paused`（某一步失败）、`completed`、`stopped`、`skipped`、`cancelled`。
 
@@ -25,17 +28,23 @@ run 的状态：`running`、`waiting`（等 agent / 等 CI / 等问题）、`pau
 
 ### 某个 ticket 被 blocked
 
-run 不会停。去对应 issue 看评论，里面写了阶段（build / review / ci / merge）和原因。
+run 不会停。去对应 issue 看评论，里面写了阶段（build / review / accept / ci / merge）和原因。
 
 常见处理：
 
 | 评论里写的 | 怎么办 |
 |---|---|
 | build 没交出结果 | 打开那条线程看它卡在哪；把 issue 写具体一点；重跑这个 issue |
-| 审查 N 轮没过 | 看 findings；自己改 issue 或代码；重跑 |
+| 审查 N 轮没过 / 验收没过 | 看 findings；自己改 issue 或代码；重跑（审查和验收共用 `maxRework` 轮预算，默认 3 轮） |
 | CI 红了 | 本地 `npm test` 复现，修好 `main` 后重跑 |
 | CI 超时 | 看 Actions 是否排队太久；把 `ciTimeout` 调大再跑 |
 | 合并失败 | 多半是冲突或分支保护；手动解决冲突/改设置后重跑 |
+
+### 部署审批点了 reject（打回）
+
+workflow 会开一个新线程（独立 worktree，从 `origin/main` 开）按你写的原因改，然后重走 审查 → CI → 验收 → 合并，再问一次 `deploy-approval-2`。最多打回 3 轮，再来就 `stopped` 并写清原因。
+
+打回途中失败（线程没交出结果、验收没过、CI 红、合并失败）时，run 变成 `stopped`，`t3 workflow show <run-id>` 里有原因；改好后重新 `t3 workflow start` 即可。
 
 重跑只跑某个 issue：
 

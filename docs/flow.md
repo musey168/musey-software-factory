@@ -18,20 +18,22 @@
 
 | # | 阶段 | 谁做 | 用什么 | 产出 | 你要管吗 |
 |---|---|---|---|---|---|
-| 0 | 仓库初始化（每个仓库 1 次） | 普通线程里的 AI | `setup-factory-skills` + `gh` | `docs/agents/*`、`AGENTS.md` 一段、GitHub 5 个标签 | 答 1～2 个问题，全选默认 |
+| 0 | 仓库初始化（每个仓库 1 次） | 普通线程里的 AI | `setup-factory-skills` + `gh` | `docs/agents/*`、`docs/discipline/*`、`AGENTS.md` 一段、GitHub 5 个标签 | 答 1～2 个问题，全选默认 |
 | 1 | 聊需求 | 你 + AI | `grill-me`（需要术语表就 `grill-with-docs`） | 说清楚的需求 | 回答 AI 的追问 |
 | 2 | 写规格 | AI | `to-spec` | 一个 GitHub issue，自动打 `ready-for-agent` | 瞄一眼，点头 |
 | 3 | 拆任务 | AI | `to-tickets` | 一组 GitHub issue，每个写明前置任务 | 看完说「开始」 |
 | 4 | 启动流水线 | AI 调 `t3 workflow start` | T3 Workflow（`dev-factory`） | 一个 run | 不用管 |
 | 5 | 排队 | Workflow | `within("builders", { limit: 4 })` | 最多 4 个同时，其余 Queued | 不用管 |
 | 6 | 写代码 | `agent` 新线程，独立 worktree | `musey-builder:builder-mode` + feature / bug-fix playbook；Context7；Serena；项目测试命令 | 代码 + 测试 + 已开的 PR | 不用管 |
-| 7 | 独立审查 | 另一个新 `agent` 线程 | `code-review` | PASS / FAIL | 不用管 |
-| 8 | 返工 | 原来的写手线程 | 写手按审查意见改，最多 2 轮 | 新 commit | 不用管 |
-| 9 | 等 CI | Workflow | `pullRequests.wait` 等 GitHub 检查 | 绿 / 红 / 超时 | 不用管 |
-| 10 | 自动合并 | Workflow | `pullRequests.act(pr, "merge")` | 已合并 | 不用管 |
-| 11 | 验收门 | Workflow | `ask("deploy-approval")` | 一条带结果的问题 | **你点一下** |
-| 12 | 部署 | Workflow step | 你配置的 `deployCommand` | 上线 | 已批准 |
-| 13 | 例外 | Workflow | 标 `blocked`、issue 留言、停下 | 结果里列出、issue 上有原因 | 有空再看 |
+| 7 | 独立审查 | 另一个新 `agent` 线程 | `code-review` + `docs/discipline/` 清单 | PASS / FAIL | 不用管 |
+| 8 | 独立验收 | 另一个新 `agent` 线程 | `docs/discipline/definition-of-done.md` + 测试/安全/性能/无障碍清单 | 逐条判定：PASS / FAIL（= 打回） | 不用管 |
+| 9 | 返工（自动打回） | 原来的写手线程 | 审查或验收没过 → 按意见改，最多 `maxRework` 轮（默认 2，审查和验收共用） | 新 commit | 不用管 |
+| 10 | 等 CI | Workflow | `pullRequests.wait` 等 GitHub 检查 | 绿 / 红 / 超时（红了可让写手修一次） | 不用管 |
+| 11 | 自动合并 | Workflow | `pullRequests.act(pr, "merge")` | 已合并 | 不用管 |
+| 12 | 验收 / 部署审批 | Workflow | `ask("deploy-approval-1")` → `deploy` / `reject`（必写原因）/ `hold` | 一条带结果的问题 | **你点一下** |
+| 13 | 打回重做 | 新 `agent` 线程 + 独立 worktree | 按你写的打回原因返工 → 审查 → CI → 验收 → 合并 → 再问一次（最多 3 轮） | 新 PR | 不用管 |
+| 14 | 部署 | Workflow step | 你配置的 `deployCommand` | 上线 | 已批准 |
+| 15 | 例外 | Workflow | 标 `blocked`、issue 留言、停下 | 结果里列出、issue 上有原因 | 有空再看 |
 
 ## 三、并行具体怎么跑
 
@@ -39,12 +41,15 @@
 dev-factory workflow（1 条 run 负责一个 spec 的所有 ticket）
 │
 ├─ within("builders", limit 4)   ← 全服务器共享的并发池，最多 4 个
-│   ├─ ticket #12 → 写手线程 → 审查 → CI → 合并
-│   ├─ ticket #13 → 写手线程 → 审查 → CI → 合并
+│   ├─ ticket #12 → 写手线程 → 审查 → CI → 验收 → 合并
+│   ├─ ticket #13 → 写手线程 → 审查 → CI → 验收 → 合并
 │   ├─ ticket #14 → 排队…
 │   └─ ticket #15 → 排队…
 │
-└─ 全部结束后：ask 部署
+└─ 全部结束后：ask 验收 / 部署
+     ├─ deploy → 执行部署命令
+     ├─ reject（写原因）→ 新线程按原因重做 → 再走一遍质量门 → 合并 → 再问
+     └─ hold → 结束，改动保留
 ```
 
 - **任务级并行**：T3 Workflow。`maxBuilders: 4` 就是「最多同时 4 个」。这个池子叫 `builders`，服务器上所有 run 共享，再开一条 run 也不会超。
@@ -71,6 +76,7 @@ dev-factory workflow（1 条 run 负责一个 spec 的所有 ticket）
 | `setup-factory-skills` | 每个仓库一次 |
 | `grill-me` / `to-spec` / `to-tickets` | 开头 |
 | `code-review` | 自动审查 |
+| `docs/discipline/`（工程纪律） | 写手收尾按 DoD 自查；审查和验收按清单逐条判定 |
 | `musey-builder:builder-mode` | 写手和审查线程的工作规范入口 |
 | `musey-builder` feature / bug-fix playbook | 写手怎么调研、改代码、验证、开 PR |
 | `musey-builder` `deslop` | 写手提交前清理 AI 味代码 |

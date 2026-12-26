@@ -79,5 +79,42 @@ t3 workflow start dev-factory \
 # 5. 看状态、回答部署门
 t3 workflow list --json
 t3 workflow questions --json
-t3 workflow signal '{"choice":"deploy"}' --run <runId> --wait deploy-approval
+t3 workflow signal '{"choice":"deploy"}' --run <runId> --wait deploy-approval-1
 ```
+
+## 第二轮：验收 + 打回 + 代码门（workflow v2）
+
+2026-12-26 20:58–21:09 用同样的小仓库验证了 v2 新增的三件事：独立验收、部署审批打回自动返工、代码门（PR 合规 + `testCommand` 真跑测试）。
+
+### 验收 + 打回（run `f4c8d382f943549a1c71947f27c4c39f`）
+
+| 步骤 | 结果 |
+|---|---|
+| issue #8 `repeatText` | 写手 → PR #9 → `t-8-pr-check` → 审查 → CI → `t-8-accept-1` → 合并 `ba324ff` |
+| 停在 `deploy-approval-1` | 我发 `reject`，原因：结果超过 10000 字符要抛 `RangeError` 并补测试 |
+| `reject-fix-1` | 新线程从 `origin/main` 开 worktree，按原因改完开 PR #10 |
+| 返工质量门 | `r1-review-1` → `r1-ci-1-1` → `r1-accept-1` 全通过 → 自动合并 `2e278d0` |
+| 再问一次 | `deploy-approval-2` → `deploy` → 执行 `npm run deploy` → run `completed` |
+| 报告 | `merged: 2`、`rejections: 1`、`deploy.ran: true` |
+
+对比状态机（`docs/discipline/flow-standard.md`）：`awaiting_decision` 打回 → 回 `doing` → 再走 `reviewing` → 合并，这就是「打回 → 回到进行中」。
+
+### 代码门（run `6c2d9837c81f486066e9a52a710f5ac5`）
+
+issue #11 `padStart`，启动参数带 `testCommand: "npm test"`：
+
+| 步骤 | 结果 |
+|---|---|
+| `build-11` → PR #12 | 写手交回 |
+| `t-11-pr-check` | 代码检查 PR 不是 draft、OPEN、正文带 `Closes <issue>` → 通过 |
+| `t-11-review-1` → `t-11-ci-1-1` | 审查 PASS、CI 绿 |
+| `t-11-verify-1` | 临时 worktree 检出 PR 分支并真跑 `npm test` → 通过 |
+| `t-11-accept-1` → 合并 | 验收 PASS → 合并 `ab8e84f` |
+| `deploy-approval-1` → `hold` | `stopped`，改动保留（这单只为验证代码门，没配 `deployCommand`） |
+
+合并后本地 `npm test`：36 / 36 通过，0 失败。
+
+### 这一轮修掉的问题
+
+- 打回后的审查 / 验收说明里没有打回原因 → `qualityGate` 增加 `context` 参数，把「打回原因 + 上一批 PR」带进 `reviewBrief` / `acceptBrief`。否则打回后的验收会不知道标准是什么。
+- 写手的 `testsPassed: true` 是自报 → 加 `testCommand` 代码门，在 workflow 里真跑测试；PR 合规也改成代码检查而不是靠 brief 里的叮嘱。

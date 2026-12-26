@@ -7,18 +7,18 @@
 ──────────────────────               ───────────────────────────────────           ────────
 setup-factory-skills          →      select tickets (label: ready-for-agent)       不用
 grill-me → to-spec → to-tickets →    within("builders", limit 4) → 写手线程(独立 worktree)
-你确认一次                    →      独立审查线程 (code-review)                     不用
-                              →      审查不过 → 返工 最多 2 轮                        不用
+你确认一次                    →      独立审查线程 (code-review) → 独立验收 (DoD+清单)  不用
+                              →      审查 / 验收不过 → 自动打回写手 最多 2 轮            不用
                               →      等 CI → 自动合并                                不用
-                              →      ask「部署吗」                                  ★ 你点一下
+                              →      ask「部署 / 打回 / 先不动」                       ★ 你点一下
                               →      部署命令（可选）                                已批准
 ```
 
 ## 三句话说完
 
 - **开工前**：在普通线程里用规划技能把需求聊清楚，拆成 GitHub issue，打上 `ready-for-agent` 标签。
-- **中间**：`t3 workflow start dev-factory` 启动流水线。T3 Workflow 负责排队和并发（默认最多 4 个），每个 ticket 一个独立工作树里的写手线程，写完有独立审查线程，CI 过了自动合并。`musey-builder` 是写手和审查者用的作业规范。
-- **收尾**：所有 ticket 跑完后，流程会问你「部署吗」。点了 `deploy` 才执行部署命令；点 `hold` 或不管它，改动保留但不部署。
+- **中间**：`t3 workflow start dev-factory` 启动流水线。T3 Workflow 负责排队和并发（默认最多 4 个），每个 ticket 一个独立工作树里的写手线程，写完有独立审查线程、独立验收线程（对照验收标准 + 工程纪律清单，不过自动打回写手），CI 过了自动合并。`musey-builder` 是写手和审查者用的作业规范。
+- **收尾**：所有 ticket 跑完后，流程会问你「部署 / 打回 / 先不动」。点 `deploy` 才执行部署命令；点 `reject` 并写清哪条没过，会自动开线程重做、重审、重新合并再问一次；点 `hold` 或不管它，改动保留但不部署。
 
 ## 仓库里有什么
 
@@ -31,6 +31,7 @@ grill-me → to-spec → to-tickets →    within("builders", limit 4) → 写�
 | `skills/musey-factory/` | 让任何 T3 线程知道怎么启动、看进度、回答审批、重跑 card |
 | `skills/memory/` | 可选：跨会话记忆查询技能 `mem-search` |
 | `docs/flow.md` | 完整流程 + 装备清单（主线 / 条件 / 手动三档） |
+| `docs/discipline/` | 工程纪律：工程铁律、完成定义（DoD）、测试/安全/性能/无障碍审查清单、跨阶段契约模板 |
 | `docs/architecture.md` | 每一层负责什么、并行有哪几层、人在哪里介入 |
 | `docs/inventory.md` | 所有装备：名字、版本、装在哪、用在哪 |
 | `docs/setup.md` | 新机器从零装好 |

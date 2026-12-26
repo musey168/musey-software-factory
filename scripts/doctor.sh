@@ -44,6 +44,7 @@ check_file "$ROOT_DIR/workflows/dev-factory.ts" "workflow 源文件存在" "缺�
 check_file "$ROOT_DIR/builder/plugins/musey-builder/models.json" "Musey Builder 清单存在" "缺少 musey-builder 插件文件"
 check_file "$ROOT_DIR/skills/musey-factory/SKILL.md" "musey-factory skill 存在" "缺少 musey-factory skill"
 check_file "$ROOT_DIR/skills/t3-workflows/SKILL.md" "t3-workflows skill 存在" "缺少 t3-workflows skill"
+check_file "$ROOT_DIR/docs/discipline/definition-of-done.md" "工程纪律文档存在（docs/discipline）" "缺少 docs/discipline/（工程纪律）"
 
 if command -v node >/dev/null 2>&1; then
   if node --check "$ROOT_DIR/workflows/dev-factory.ts" >/dev/null 2>&1 \
