@@ -19,6 +19,12 @@
 
 审查、CI、本地测试、验收任一判 FAIL 都会打回原写手线程重做，共用 `maxRework` 轮预算（默认 2 轮）。预算用完仍不通过，或 PR 不合规、合并失败的 ticket 标为 `blocked` 并在 issue 上留言，其他 ticket 继续。
 
+## 状态图
+
+![一条 ticket 的状态图](docs/ticket-states.svg)
+
+实线是主链路，红色虚线是打回和阻塞的去处。
+
 ## 环境要求
 
 - macOS 或 Linux
