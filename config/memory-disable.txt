@@ -1,0 +1,47 @@
+# 跨会话记忆：只留 mem-search，其余关掉
+#
+# 做法 1：~/.claude-mem/settings.json 里加一行（逗号分隔）：
+#   "CLAUDE_MEM_SKILLS_DISABLED": "2026,agent-cost-report,..."
+#
+# 做法 2（Codex 侧再保险）：~/.codex/config.toml 里，对每个要关的 skill 写：
+#   [[skills.config]]
+#   name = "claude-mem:babysit"
+#   enabled = false
+#
+# 下面是要关掉的 35 个（留 mem-search 不动）：
+
+2026
+agent-cost-report
+babysit
+backup-setup
+build
+build-and-release
+ccs-align
+childhood
+cloud-sync
+codex-setup
+design-is
+do
+gbrain
+handoff
+how-it-works
+knowledge-agent
+learn-codebase
+make-plan
+mode-creator
+oh-my-issues
+owner-goals
+pathfinder
+release
+repo-index-trace
+request-progress
+screenpipe
+set-mode
+smart-explore
+standup
+timeline-report
+top-of-mind
+version-bump
+weekly-digests
+what-the
+wowerpoint

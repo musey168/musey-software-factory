@@ -1,0 +1,42 @@
+{
+  "name": "musey-builder",
+  "version": "1.0.0",
+  "description": "Musey Builder: the builder and reviewer playbooks used by the Musey software factory on T3 Code. Subagents, panels and PR work go through T3's orchestration.",
+  "author": {
+    "name": "Musey",
+    "url": "https://github.com/musey168"
+  },
+  "homepage": "https://github.com/musey168/musey-software-factory",
+  "repository": "https://github.com/musey168/musey-software-factory",
+  "license": "MIT",
+  "keywords": [
+    "t3-code",
+    "workflow",
+    "skills",
+    "tdd",
+    "code-review",
+    "subagents",
+    "builder-mode"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Musey Builder",
+    "shortDescription": "Builder and reviewer playbooks: go deep first, write less, verify everything",
+    "longDescription": "Musey Builder is the working playbook set for the Musey software factory on T3 Code: builder-mode principles, planning (architect), parallel exploration (arena), adversarial multi-model review (interrogate), and verified delivery.",
+    "developerName": "Musey",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Work on this in builder-mode.",
+      "Interrogate this diff with multiple models."
+    ],
+    "websiteURL": "https://github.com/musey168/musey-software-factory",
+    "brandColor": "#7C3AED",
+    "composerIcon": "./assets/builder-icon.png",
+    "logo": "./assets/builder-icon.png"
+  }
+}

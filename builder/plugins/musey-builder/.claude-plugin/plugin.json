@@ -1,0 +1,27 @@
+{
+  "name": "musey-builder",
+  "version": "1.0.0",
+  "description": "Musey Builder: the builder and reviewer playbooks used by the Musey software factory on T3 Code.",
+  "author": {
+    "name": "Musey",
+    "url": "https://github.com/musey168"
+  },
+  "homepage": "https://github.com/musey168/musey-software-factory",
+  "repository": "https://github.com/musey168/musey-software-factory",
+  "license": "MIT",
+  "keywords": [
+    "t3-code",
+    "workflow",
+    "skills",
+    "tdd",
+    "code-review",
+    "subagents",
+    "builder-mode"
+  ],
+  "agents": [
+    "./agents/comment-sicko.md",
+    "./agents/builder-agent.md",
+    "./agents/thermo-nuclear-code-quality-review-subagent.md",
+    "./agents/thermo-nuclear-review-subagent.md"
+  ]
+}

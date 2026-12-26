@@ -1,0 +1,10 @@
+{
+  "context7": {
+    "command": "npx",
+    "args": ["-y", "@upstash/context7-mcp@4.9.20"]
+  },
+  "serena": {
+    "command": "/ABSOLUTE/PATH/TO/.local/bin/serena",
+    "args": ["start-mcp-server", "--project-from-cwd", "--context=codex"]
+  }
+}

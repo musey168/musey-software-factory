@@ -1,0 +1,16 @@
+{
+  "name": "musey-builder",
+  "owner": {
+    "name": "Musey",
+    "url": "https://github.com/musey168"
+  },
+  "description": "Musey Builder — builder and reviewer playbooks for the Musey software factory on T3 Code.",
+  "plugins": [
+    {
+      "name": "musey-builder",
+      "source": "./plugins/musey-builder",
+      "description": "Builder and reviewer playbooks for the Musey software factory on T3 Code.",
+      "version": "1.0.0"
+    }
+  ]
+}

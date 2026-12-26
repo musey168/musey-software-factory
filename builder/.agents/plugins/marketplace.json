@@ -1,0 +1,21 @@
+{
+  "name": "musey-builder",
+  "interface": {
+    "displayName": "Musey Builder"
+  },
+  "plugins": [
+    {
+      "name": "musey-builder",
+      "source": {
+        "source": "local",
+        "path": "./plugins/musey-builder"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL",
+        "products": ["CODEX"]
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
